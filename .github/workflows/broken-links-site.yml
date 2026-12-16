@@ -18,7 +18,13 @@ jobs:
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: "3.2.11"
-          bundler-cache: true
+      - name: Add Linux platform
+
+        run: bundle lock --add-platform x86_64-linux-gnu
+
+      - name: Install dependencies
+        run: bundle install
+
       - name: Update _config.yml ⚙️
         uses: fjogeleit/yaml-update-action@main
         with:
@@ -31,15 +37,42 @@ jobs:
             }
       - name: Install and Build 🔧
         run: |
-          sudo apt-get update && sudo apt-get install -y imagemagick
-          pip3 install --upgrade jupyter
+          sudo apt-get update
+          sudo apt-get install -y imagemagick python3-venv
+
+          # Increase ImageMagick dimensions for large source images
+          POLICY=$(find /etc -path '*/ImageMagick-*/policy.xml' -print -quit)
+
+          if [ -n "$POLICY" ]; then
+            echo "Updating ImageMagick policy: $POLICY"
+
+            sudo sed -i '/<\/policymap>/i\
+          <policy domain="resource" name="width" value="32KP"/>\
+          <policy domain="resource" name="height" value="32KP"/>' "$POLICY"
+          else
+            echo "ImageMagick policy.xml was not found"
+            exit 1
+          fi
+
+          echo "ImageMagick resource limits:"
+          convert -list resource
+
+          echo "ImageMagick policies:"
+          convert -list policy
+
+          python3 -m venv .venv
+          source .venv/bin/activate
+          python -m pip install --upgrade pip jupyter
+
           export JEKYLL_ENV=production
           bundle exec jekyll build
       - name: Purge unused CSS 🧹
         run: |
           npm install -g purgecss
           purgecss -c purgecss.config.js
+
       - name: Link Checker 🔗
+        if: ${{ !env.ACT }}
         uses: lycheeverse/lychee-action@v1.9.0
         with:
           fail: true
